@@ -1,6 +1,7 @@
 {
   "name": "pixxle-skills",
   "skills": [
+    "./skills/alert-to-pr",
     "./skills/architect",
     "./skills/arena",
     "./skills/babysit",
@@ -11,12 +12,14 @@
     "./skills/create-system-map",
     "./skills/create-verification-skill",
     "./skills/figure-it-out",
+    "./skills/full-send-review",
     "./skills/grill-me",
     "./skills/handoff",
     "./skills/how",
     "./skills/interrogate",
     "./skills/maintain-verification-skill",
     "./skills/no-comments",
+    "./skills/nurture-pr",
     "./skills/pr-comments",
     "./skills/principles",
     "./skills/prototype",
