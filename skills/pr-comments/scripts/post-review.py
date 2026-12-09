@@ -31,7 +31,7 @@ Examples
 
 Requires: gh (authenticated). No third-party Python deps.
 """
-import argparse, json, subprocess, sys
+import argparse, json, re, subprocess, sys
 
 
 def gh(args, check=True):
@@ -41,10 +41,12 @@ def gh(args, check=True):
     return out
 
 
-def resolve_pr(pr):
+def resolve_pr(pr, repo):
     cmd = ["pr", "view", "--json", "number,headRefOid,url"]
     if pr:
         cmd.insert(2, str(pr))
+    if repo:
+        cmd += ["-R", repo]
     out = gh(cmd, check=False)
     if out.returncode != 0:
         sys.exit("error: could not resolve the pull request (no PR for this branch, or bad --pr). "
@@ -53,7 +55,9 @@ def resolve_pr(pr):
     return data["number"], data["headRefOid"], data["url"]
 
 
-def resolve_repo():
+def resolve_repo(repo):
+    if repo:
+        return repo
     return gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).stdout.strip()
 
 
@@ -66,6 +70,46 @@ def build_comment(c):
         out["start_line"] = int(c["start_line"])
         out["start_side"] = c.get("start_side", side)
     return out
+
+
+def diff_lines(diff_text):
+    """Map each file path to the lines a review comment can attach to, per side."""
+    lines, left, right, a_path, path = {}, 0, 0, None, None
+    for row in diff_text.splitlines():
+        if row.startswith("diff --git "):
+            a_path = path = None
+        elif row.startswith("--- "):
+            a_path = row[6:] if row.startswith("--- a/") else None
+        elif row.startswith("+++ "):
+            path = row[6:] if row.startswith("+++ b/") else a_path
+            lines.setdefault(path, {"LEFT": set(), "RIGHT": set()})
+        elif row.startswith("@@"):
+            m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", row)
+            left, right = int(m.group(1)), int(m.group(2))
+        elif path is None or row.startswith("\\"):
+            continue
+        elif row.startswith("+"):
+            lines[path]["RIGHT"].add(right); right += 1
+        elif row.startswith("-"):
+            lines[path]["LEFT"].add(left); left += 1
+        else:
+            lines[path]["RIGHT"].add(right); lines[path]["LEFT"].add(left); left += 1; right += 1
+    return lines
+
+
+def lines_outside_diff(comments, repo, pr_num):
+    out = gh(["pr", "diff", str(pr_num), "-R", repo], check=False)
+    if out.returncode != 0:
+        print(f"warning: could not fetch the diff to check comment lines: {out.stderr.strip()}", file=sys.stderr)
+        return []
+    lines = diff_lines(out.stdout)
+    bad = []
+    for c in comments:
+        sides = lines.get(c["path"], {"LEFT": set(), "RIGHT": set()})
+        start = c.get("start_line", c["line"])
+        if not all(n in sides[c["side"]] for n in range(start, c["line"] + 1)):
+            bad.append(c)
+    return bad
 
 
 def print_summary(pr_num, repo, url, event, body, comments):
@@ -85,6 +129,8 @@ def main():
     p.add_argument("--event", required=True, choices=["COMMENT", "REQUEST_CHANGES", "APPROVE"],
                    help="The review verdict. Human-provided — never inferred from the findings.")
     p.add_argument("--pr", help="PR number (default: the PR for the current branch)")
+    p.add_argument("--repo", help="owner/name of the PR's repository (default: the current directory's repo)")
+    p.add_argument("--expect-head", help="Abort unless the PR head is still this commit SHA (the one you reviewed).")
     p.add_argument("--dry-run", action="store_true", help="Assemble and print a summary; post nothing.")
     args = p.parse_args()
 
@@ -99,11 +145,22 @@ def main():
     if not body.strip() and not comments:
         sys.exit("error: nothing to post — no comments and no overview body.")
 
-    pr_num, commit_id, url = resolve_pr(args.pr)
-    repo = resolve_repo()
+    pr_num, commit_id, url = resolve_pr(args.pr, args.repo)
+    repo = resolve_repo(args.repo)
+    if args.expect_head and not commit_id.startswith(args.expect_head):
+        sys.exit(f"error: PR head moved to {commit_id}, but the review is of {args.expect_head}. "
+                 "Review the new head before posting.")
 
+    bad = lines_outside_diff(comments, repo, pr_num)
     if args.dry_run:
         print_summary(pr_num, repo, url, args.event, body, comments)
+    for c in bad:
+        loc = c["path"] + (f":{c['start_line']}-{c['line']}" if "start_line" in c else f":{c['line']}")
+        print(f"error: {loc} ({c['side']}) is not in the PR diff; move the comment to a diff line or into the body.",
+              file=sys.stderr)
+    if bad:
+        sys.exit(1)
+    if args.dry_run:
         print("— dry run, nothing posted —")
         return
 
