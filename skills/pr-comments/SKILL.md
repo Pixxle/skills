@@ -6,7 +6,7 @@ description: >-
   the user wants to comment on the PR, post findings, leave inline comments, or
   write PR comments locally. The verdict is human-provided and never inferred.
   Does not hunt for issues itself.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # pr-comments: post a review well
