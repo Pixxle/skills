@@ -42,6 +42,9 @@ against that commit when you sync a port with upstream.
 - bro
 - create-verification-skill
 - maintain-verification-skill
+- create-formal-verification-skill
+- maintain-formal-verification-skill
+- statechart, with its scripts, tests, and test corpus unchanged
 
 ### Derived principles
 

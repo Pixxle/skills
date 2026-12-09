@@ -29,9 +29,7 @@ jobs:
       - name: Test the routing-audit trace
         if: ${{ !cancelled() }}
         run: node --test skills/routing-audit/scripts/*.test.mjs
-      - name: Test the full-send-review state
+      - name: Test statechart
         if: ${{ !cancelled() }}
-        run: node --test skills/full-send-review/scripts/*.test.mjs
-      - name: Test the nurture-pr watch-list
-        if: ${{ !cancelled() }}
-        run: node --test skills/nurture-pr/scripts/*.test.mjs
+        working-directory: skills/statechart/scripts
+        run: npm install --no-audit --no-fund && npm test
